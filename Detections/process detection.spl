@@ -1,0 +1,90 @@
+
+# ============================================================
+# PROJECT: Security Incident Response Lab
+# FILE: process-detection.spl
+# PURPOSE: Suspicious Process Execution Detection
+# TELEMETRY: Sysmon and Windows Security Logs
+# EVENT IDs: Sysmon 1, 5 | Security 4688
+# ============================================================
+
+# IMPORTANT:
+# These searches are starter detection examples.
+# Verify your actual index, sourcetype and field names.
+# A matching condition is not proof of malicious activity.
+
+
+# ------------------------------------------------------------
+# DETECTION 1: Monitor Process Creation
+# Sysmon Event ID: 1
+# ------------------------------------------------------------
+
+index=* EventCode=1
+| eval Process=coalesce(Image, NewProcessName, process_name)
+| table _time host Process ProcessId ParentImage ParentProcessId User
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 2: Identify Executables Running from
+# Temporary or Downloads Directories
+# Sysmon Event ID: 1
+# ------------------------------------------------------------
+
+index=* EventCode=1
+| eval Process=lower(coalesce(Image, NewProcessName, process_name))
+| where match(Process,
+    "(\\\\users\\\\[^\\\\]+\\\\(downloads|appdata\\\\local\\\\temp)\\\\)")
+| table _time host Process ProcessId ParentImage User
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 3: Investigate Unusual Parent-Child Relationships
+# Sysmon Event ID: 1
+# ------------------------------------------------------------
+
+index=* EventCode=1
+| eval Process=coalesce(Image, NewProcessName, process_name)
+| eval Parent=coalesce(ParentImage, ParentProcessName)
+| stats count as Execution_Count
+        values(Process) as Child_Processes
+        by host Parent
+| sort - Execution_Count
+
+
+# ------------------------------------------------------------
+# DETECTION 4: Identify Frequently Launched Processes
+# Sysmon Event ID: 1
+# ------------------------------------------------------------
+
+index=* EventCode=1
+| eval Process=coalesce(Image, NewProcessName, process_name)
+| bin _time span=5m
+| stats count as Process_Count
+        values(User) as Executing_Users
+        by _time host Process
+| where Process_Count >= 5
+| sort - Process_Count
+
+
+# ------------------------------------------------------------
+# DETECTION 5: Monitor Process Termination
+# Sysmon Event ID: 5
+# ------------------------------------------------------------
+
+index=* EventCode=5
+| eval Process=coalesce(Image, process_name)
+| table _time host Process ProcessId User
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 6: Windows Process Creation Audit
+# Security Event ID: 4688
+# ------------------------------------------------------------
+
+index=* EventCode=4688
+| eval Process=coalesce(NewProcessName, ProcessName)
+| eval Parent=coalesce(ParentProcessName, CreatorProcessName)
+| table _time host Process Parent ProcessId SubjectUserName
+| sort - _time
