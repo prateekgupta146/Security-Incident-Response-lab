@@ -1,0 +1,83 @@
+
+# ============================================================
+# PROJECT: Security Incident Response Lab
+# FILE: powershell-detection.spl
+# PURPOSE: Suspicious PowerShell Execution Detection
+# TELEMETRY: Sysmon, Windows Security and PowerShell Logs
+# EVENT IDs: Sysmon 1, Security 4688, PowerShell 4104
+# ============================================================
+
+# IMPORTANT:
+# These searches are starter detection examples.
+# Verify your actual index, sourcetype and field names.
+# Do not treat a matching keyword as proof of malicious activity.
+
+
+# ------------------------------------------------------------
+# DETECTION 1: Monitor PowerShell Process Creation
+# Sysmon Event ID: 1
+# ------------------------------------------------------------
+
+index=* EventCode=1
+| eval Process=coalesce(Image, NewProcessName, process_name)
+| where like(lower(Process), "%powershell.exe%")
+    OR like(lower(Process), "%pwsh.exe%")
+| table _time host Process ParentImage ProcessId ParentProcessId User
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 2: Identify Potentially Suspicious PowerShell Flags
+# Sysmon Event ID: 1 / Security Event ID: 4688
+# ------------------------------------------------------------
+
+index=* (EventCode=1 OR EventCode=4688)
+| eval Process=coalesce(Image, NewProcessName, process_name)
+| eval CommandLine=coalesce(CommandLine, Process_Command_Line, process)
+| where like(lower(Process), "%powershell.exe%")
+    OR like(lower(Process), "%pwsh.exe%")
+| where match(lower(CommandLine),
+    "(encodedcommand|\\s-e\\s|executionpolicy\\s+bypass|windowstyle\\s+hidden|\\s-nop\\b)")
+| table _time host Process CommandLine User ParentImage
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 3: Monitor PowerShell Script Block Logging
+# PowerShell Operational Event ID: 4104
+# ------------------------------------------------------------
+
+index=* EventCode=4104
+| eval ScriptContent=coalesce(ScriptBlockText, Message, _raw)
+| table _time host ScriptContent EventCode
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 4: Identify Potentially Suspicious Script Content
+# PowerShell Operational Event ID: 4104
+# ------------------------------------------------------------
+
+index=* EventCode=4104
+| eval ScriptContent=lower(coalesce(ScriptBlockText, Message, _raw))
+| where match(ScriptContent,
+    "(downloadstring|invoke-webrequest|start-bitstransfer|frombase64string|invoke-expression)")
+| table _time host ScriptBlockText Message
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 5: Review PowerShell Process Frequency
+# Sysmon Event ID: 1
+# ------------------------------------------------------------
+
+index=* EventCode=1
+| eval Process=coalesce(Image, NewProcessName, process_name)
+| eval CommandLine=coalesce(CommandLine, Process_Command_Line, process)
+| where like(lower(Process), "%powershell.exe%")
+    OR like(lower(Process), "%pwsh.exe%")
+| stats count as Execution_Count
+        values(CommandLine) as Observed_Commands
+        values(ParentImage) as Parent_Processes
+        by host User Process
+| sort - Execution_Count
