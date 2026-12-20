@@ -1,0 +1,98 @@
+
+# ============================================================
+# PROJECT: Security Incident Response Lab
+# FILE: network-detection.spl
+# PURPOSE: Suspicious Network Connection Detection
+# TELEMETRY: Sysmon
+# EVENT IDs: 1, 3, 22
+# ============================================================
+
+# IMPORTANT:
+# These are starter detection searches.
+# Verify your actual index, sourcetype and field names.
+# A network connection alone does not prove malicious activity.
+
+
+# ------------------------------------------------------------
+# DETECTION 1: Monitor Sysmon Network Connections
+# Sysmon Event ID: 3
+# ------------------------------------------------------------
+
+index=* EventCode=3
+| table _time host Image ProcessId SourceIp DestinationIp
+        DestinationPort Protocol
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 2: Identify Frequently Contacted Destinations
+# Sysmon Event ID: 3
+# ------------------------------------------------------------
+
+index=* EventCode=3
+| stats count as Connection_Count
+        values(Image) as Associated_Processes
+        by DestinationIp DestinationPort
+| sort - Connection_Count
+
+
+# ------------------------------------------------------------
+# DETECTION 3: Investigate Network Activity by Process
+# Sysmon Event ID: 3
+# ------------------------------------------------------------
+
+index=* EventCode=3
+| stats count as Connection_Count
+        values(DestinationIp) as Destination_IPs
+        values(DestinationPort) as Destination_Ports
+        by host Image ProcessId
+| sort - Connection_Count
+
+
+# ------------------------------------------------------------
+# DETECTION 4: Monitor DNS Query Activity
+# Sysmon Event ID: 22
+# ------------------------------------------------------------
+
+index=* EventCode=22
+| table _time host Image QueryName QueryStatus QueryResults
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 5: Identify Repeated DNS Queries
+# Sysmon Event ID: 22
+# ------------------------------------------------------------
+
+index=* EventCode=22
+| stats count as DNS_Query_Count
+        values(Image) as Associated_Processes
+        by host QueryName
+| sort - DNS_Query_Count
+
+
+# ------------------------------------------------------------
+# DETECTION 6: Review Network Connections by Destination Port
+# Sysmon Event ID: 3
+# ------------------------------------------------------------
+
+index=* EventCode=3
+| stats count as Connection_Count
+        values(DestinationIp) as Destination_IPs
+        by DestinationPort Protocol
+| sort - Connection_Count
+
+
+# ------------------------------------------------------------
+# DETECTION 7: Correlate Process Creation and Network Activity
+# Sysmon Event IDs: 1 and 3
+# ------------------------------------------------------------
+
+index=* EventCode IN (1,3)
+| eval Process=coalesce(Image, NewProcessName)
+| stats count(eval(EventCode=1)) as Process_Creation_Events
+        count(eval(EventCode=3)) as Network_Connection_Events
+        values(DestinationIp) as Destination_IPs
+        values(DestinationPort) as Destination_Ports
+        by host Process ProcessId
+| sort - Network_Connection_Events
