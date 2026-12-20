@@ -1,0 +1,83 @@
+
+# ============================================================
+# PROJECT: Security Incident Response Lab
+# FILE: authentication-detection.spl
+# PURPOSE: Windows Authentication Monitoring and Detection
+# TELEMETRY: Windows Security Event Logs
+# EVENT IDs: 4624, 4625, 4740
+# ============================================================
+
+# IMPORTANT:
+# These are starter searches.
+# Replace index=* with your verified Windows event index
+# after checking your Splunk environment.
+# Validate field names against your actual events.
+
+
+# ------------------------------------------------------------
+# DETECTION 1: Monitor Failed Windows Logon Attempts
+# Event ID: 4625
+# ------------------------------------------------------------
+
+index=* EventCode=4625
+| eval Account=coalesce(TargetUserName, Account_Name, user)
+| eval SourceIP=coalesce(IpAddress, src_ip, src)
+| table _time host Account SourceIP Logon_Type EventCode
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 2: Identify Potential Brute-Force Activity
+# Event ID: 4625
+# Threshold: 5 or more failures within a 5-minute window
+# ------------------------------------------------------------
+
+index=* EventCode=4625
+| eval Account=coalesce(TargetUserName, Account_Name, user)
+| eval SourceIP=coalesce(IpAddress, src_ip, src)
+| fillnull value="Unknown" Account SourceIP
+| bin _time span=5m
+| stats count as Failed_Attempts by _time host Account SourceIP
+| where Failed_Attempts >= 5
+| sort - Failed_Attempts
+
+
+# ------------------------------------------------------------
+# DETECTION 3: Monitor Successful Windows Logons
+# Event ID: 4624
+# ------------------------------------------------------------
+
+index=* EventCode=4624
+| eval Account=coalesce(TargetUserName, Account_Name, user)
+| eval SourceIP=coalesce(IpAddress, src_ip, src)
+| table _time host Account SourceIP Logon_Type EventCode
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 4: Monitor Account Lockout Events
+# Event ID: 4740
+# ------------------------------------------------------------
+
+index=* EventCode=4740
+| eval Account=coalesce(TargetUserName, Account_Name, user)
+| table _time host Account SubjectUserName EventCode
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 5: Identify Failed Logons Followed by Success
+# Event IDs: 4625 and 4624
+# Correlation window: 5 minutes
+# ------------------------------------------------------------
+
+index=* EventCode IN (4624,4625)
+| eval Account=coalesce(TargetUserName, Account_Name, user)
+| eval SourceIP=coalesce(IpAddress, src_ip, src)
+| fillnull value="Unknown" Account SourceIP
+| bin _time span=5m
+| stats count(eval(EventCode=4625)) as Failed_Attempts
+        count(eval(EventCode=4624)) as Successful_Logons
+        by _time host Account SourceIP
+| where Failed_Attempts >= 5 AND Successful_Logons >= 1
+| sort - _time
