@@ -1,0 +1,92 @@
+
+# ============================================================
+# PROJECT: Security Incident Response Lab
+# FILE: privilege-detection.spl
+# PURPOSE: Account and Privilege Change Detection
+# TELEMETRY: Windows Security Event Logs
+# EVENT IDs: 4672, 4720, 4726, 4728, 4729,
+#            4732, 4733, 4738
+# ============================================================
+
+# IMPORTANT:
+# These are starter detection searches.
+# Verify your actual index, sourcetype and field names.
+# A matching event does not automatically indicate compromise.
+
+
+# ------------------------------------------------------------
+# DETECTION 1: Monitor Local Account Creation
+# Event ID: 4720
+# ------------------------------------------------------------
+
+index=* EventCode=4720
+| table _time host SubjectUserName TargetUserName EventCode
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 2: Detect Local Security Group Membership Changes
+# Event IDs: 4732, 4733
+# ------------------------------------------------------------
+
+index=* EventCode IN (4732,4733)
+| table _time host EventCode SubjectUserName TargetUserName
+        TargetDomainName MemberName
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 3: Monitor Global Security Group Changes
+# Event IDs: 4728, 4729
+# ------------------------------------------------------------
+
+index=* EventCode IN (4728,4729)
+| table _time host EventCode SubjectUserName TargetUserName
+        TargetDomainName MemberName
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 4: Monitor Account Modifications
+# Event ID: 4738
+# ------------------------------------------------------------
+
+index=* EventCode=4738
+| table _time host SubjectUserName TargetUserName EventCode
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 5: Review Special Privilege Assignments
+# Event ID: 4672
+# ------------------------------------------------------------
+
+index=* EventCode=4672
+| table _time host SubjectUserName SubjectDomainName
+        PrivilegeList EventCode
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 6: Identify Account Deletion
+# Event ID: 4726
+# ------------------------------------------------------------
+
+index=* EventCode=4726
+| table _time host SubjectUserName TargetUserName EventCode
+| sort - _time
+
+
+# ------------------------------------------------------------
+# DETECTION 7: Correlate Account and Group Management Events
+# Event IDs: 4720, 4726, 4728, 4729,
+#            4732, 4733, 4738
+# ------------------------------------------------------------
+
+index=* EventCode IN (4720,4726,4728,4729,4732,4733,4738)
+| stats count as Event_Count
+        values(EventCode) as Event_IDs
+        values(TargetUserName) as Affected_Accounts
+        values(MemberName) as Affected_Members
+        by host SubjectUserName
+| sort - Event_Count
